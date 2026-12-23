@@ -95,7 +95,7 @@ class StringFunctionOptionsTest extends PlanTestBase {
             "ends_with(a,b)",
             "case_sensitivity",
             "CASE_SENSITIVE",
-            "CASE_INSENSITIVE",
+            "CASE_INSENSITIVE_ASCII",
             "false"),
         new Case(
             "strpos",

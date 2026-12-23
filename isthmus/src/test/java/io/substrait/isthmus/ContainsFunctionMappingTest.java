@@ -182,15 +182,16 @@ class ContainsFunctionMappingTest extends PlanTestBase {
     assertFalse(
         evaluate(
             contains(
-                "abcdefg", "CdE", List.of(caseSensitivity("CASE_INSENSITIVE", "CASE_SENSITIVE")))));
+                "abcdefg",
+                "CdE",
+                List.of(caseSensitivity("CASE_INSENSITIVE_ASCII", "CASE_SENSITIVE")))));
   }
 
-  /** The spec does not define the case folding, so case-insensitive containment is rejected. */
-  @ParameterizedTest
-  @ValueSource(strings = {"CASE_INSENSITIVE", "CASE_INSENSITIVE_ASCII"})
-  void caseInsensitiveContainsIsRejected(String preference) {
+  /** {@code LOWER} folds every letter, so ASCII-only case-insensitive containment is rejected. */
+  @Test
+  void asciiOnlyCaseInsensitiveContainsIsRejected() {
     Expression.ScalarFunctionInvocation call =
-        contains("abcdefg", "CdE", List.of(caseSensitivity(preference)));
+        contains("abcdefg", "CdE", List.of(caseSensitivity("CASE_INSENSITIVE_ASCII")));
     UnsupportedOperationException failure =
         assertThrows(
             UnsupportedOperationException.class, () -> call.accept(toRex, Context.newContext()));

@@ -92,6 +92,7 @@ public class ScalarFunctionConverter
             new ExtractDateFunctionMapper(functions),
             new PositionFunctionMapper(functions),
             new ContainsFunctionMapper(),
+            new CaseInsensitiveStringFunctionMapper(),
             new StrptimeDateFunctionMapper(functions),
             new StrptimeTimeFunctionMapper(functions),
             new StrptimeTimestampFunctionMapper(functions));

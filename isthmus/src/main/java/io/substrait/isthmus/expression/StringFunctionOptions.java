@@ -12,8 +12,18 @@ import org.apache.calcite.sql.SqlOperator;
 import org.apache.calcite.sql.fun.SqlLibraryOperators;
 import org.apache.calcite.sql.fun.SqlStdOperatorTable;
 
-/** The spec v0.103.0 string options supported by the corresponding Calcite operators. */
+/**
+ * The spec v0.103.0 string options supported by the corresponding Calcite operators.
+ *
+ * <p>{@code contains}, {@code starts_with} and {@code ends_with} also support {@code
+ * case_sensitivity} CASE_INSENSITIVE, through their case-sensitive operator over {@code LOWER} of
+ * both arguments ({@link CaseInsensitiveStringFunctionMapper}). The spec does not define the case
+ * folding; {@code LOWER} applies Unicode lower-case mapping, so CASE_INSENSITIVE_ASCII stays
+ * unsupported.
+ */
 final class StringFunctionOptions implements ScalarFunctionOptionPolicy {
+  private static final String CASE_INSENSITIVE = "CASE_INSENSITIVE";
+
   private static final Map<String, Binding> BINDINGS =
       Map.ofEntries(
           Map.entry(
@@ -32,14 +42,24 @@ final class StringFunctionOptions implements ScalarFunctionOptionPolicy {
           Map.entry(
               "starts_with",
               new Binding(
-                  "case_sensitivity", "CASE_SENSITIVE", Set.of(SqlLibraryOperators.STARTS_WITH))),
+                  "case_sensitivity",
+                  "CASE_SENSITIVE",
+                  Set.of(SqlLibraryOperators.STARTS_WITH),
+                  CaseInsensitiveStringFunctionMapper.STARTS_WITH_CASE_INSENSITIVE)),
           Map.entry(
               "ends_with",
               new Binding(
-                  "case_sensitivity", "CASE_SENSITIVE", Set.of(SqlLibraryOperators.ENDS_WITH))),
+                  "case_sensitivity",
+                  "CASE_SENSITIVE",
+                  Set.of(SqlLibraryOperators.ENDS_WITH),
+                  CaseInsensitiveStringFunctionMapper.ENDS_WITH_CASE_INSENSITIVE)),
           Map.entry(
               "contains",
-              new Binding("case_sensitivity", "CASE_SENSITIVE", Set.of(FunctionMappings.CONTAINS))),
+              new Binding(
+                  "case_sensitivity",
+                  "CASE_SENSITIVE",
+                  Set.of(FunctionMappings.CONTAINS),
+                  CaseInsensitiveStringFunctionMapper.CONTAINS_CASE_INSENSITIVE)),
           Map.entry(
               "strpos",
               new Binding(
@@ -76,6 +96,7 @@ final class StringFunctionOptions implements ScalarFunctionOptionPolicy {
       throw new UnsupportedOperationException(
           "No string option policy for Calcite operator " + operator.getName());
     }
+    SqlOperator selected = operator;
     for (FunctionOption option : expression.options()) {
       if (!binding.name().equalsIgnoreCase(option.getName())) {
         throw new UnsupportedOperationException(
@@ -87,21 +108,28 @@ final class StringFunctionOptions implements ScalarFunctionOptionPolicy {
         throw new UnsupportedOperationException(
             "No established Calcite initcap charset option policy");
       }
-      // Preferences name acceptable behaviors, in order. These operators implement one
-      // behavior each, so skip other preferences and reject when none is supported.
-      if (option.values().stream().noneMatch(binding.value()::equalsIgnoreCase)) {
-        throw new UnsupportedOperationException(
-            "Calcite "
-                + expression.declaration().name()
-                + " requires "
-                + binding.name()
-                + " "
-                + binding.value()
-                + "; preferences: "
-                + option.values());
+      // Preferences name acceptable behaviors, in order: use the first supported one, and
+      // reject when none is supported.
+      String preference =
+          option.values().stream()
+              .filter(binding::supports)
+              .findFirst()
+              .orElseThrow(
+                  () ->
+                      new UnsupportedOperationException(
+                          "Calcite "
+                              + expression.declaration().name()
+                              + " requires "
+                              + binding.name()
+                              + " "
+                              + binding.supportedValues()
+                              + "; preferences: "
+                              + option.values()));
+      if (CASE_INSENSITIVE.equalsIgnoreCase(preference)) {
+        selected = binding.caseInsensitive();
       }
     }
-    return operator;
+    return selected;
   }
 
   private static Binding binding(ScalarFunctionVariant function) {
@@ -114,11 +142,35 @@ final class StringFunctionOptions implements ScalarFunctionOptionPolicy {
     private final String name;
     private final String value;
     private final Set<SqlOperator> operators;
+    private final SqlOperator caseInsensitive;
 
     private Binding(String name, String value, Set<SqlOperator> operators) {
+      this(name, value, operators, null);
+    }
+
+    /**
+     * @param caseInsensitive the operator that implements {@code case_sensitivity}
+     *     CASE_INSENSITIVE, or {@code null} if none does
+     */
+    private Binding(
+        String name, String value, Set<SqlOperator> operators, SqlOperator caseInsensitive) {
       this.name = name;
       this.value = value;
       this.operators = operators;
+      this.caseInsensitive = caseInsensitive;
+    }
+
+    private boolean supports(String preference) {
+      return value.equalsIgnoreCase(preference)
+          || caseInsensitive != null && CASE_INSENSITIVE.equalsIgnoreCase(preference);
+    }
+
+    private String supportedValues() {
+      return caseInsensitive == null ? value : value + " or " + CASE_INSENSITIVE;
+    }
+
+    private SqlOperator caseInsensitive() {
+      return caseInsensitive;
     }
 
     private String name() {
